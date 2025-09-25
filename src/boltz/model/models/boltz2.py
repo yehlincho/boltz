@@ -407,6 +407,9 @@ class Boltz2(LightningModule):
         diffusion_samples: int = 1,
         max_parallel_samples: Optional[int] = None,
         run_confidence_sequentially: bool = False,
+        binder_chain: str = "A",
+        logmd: bool  = False,
+        structure: Any = None,
     ) -> dict[str, Tensor]:
         with torch.set_grad_enabled(
             self.training and self.structure_prediction_training
@@ -540,6 +543,8 @@ class Boltz2(LightningModule):
                         max_parallel_samples=max_parallel_samples,
                         steering_args=self.steering_args,
                         diffusion_conditioning=diffusion_conditioning,
+                        logmd=logmd,
+                        structure=structure,
                     )
                     dict_out.update(struct_out)
 
@@ -1054,7 +1059,7 @@ class Boltz2(LightningModule):
                 # This will aggregate, compute and log all metrics
                 validator.on_epoch_end(model=self)
 
-    def predict_step(self, batch: Any, batch_idx: int, dataloader_idx: int = 0) -> dict:
+    def predict_step(self, batch: Any, batch_idx: int, dataloader_idx: int = 0, binder_chain: str = "A", logmd: bool = False, structure: Any = None) -> dict:
         try:
             out = self(
                 batch,
@@ -1063,6 +1068,9 @@ class Boltz2(LightningModule):
                 diffusion_samples=self.predict_args["diffusion_samples"],
                 max_parallel_samples=self.predict_args["max_parallel_samples"],
                 run_confidence_sequentially=True,
+                binder_chain=binder_chain,
+                logmd=logmd,
+                structure=structure,
             )
             pred_dict = {"exception": False}
             if "keys_dict_batch" in self.predict_args:

@@ -33,6 +33,8 @@ from boltz.model.modules.utils import (
     log,
 )
 from boltz.model.potentials.potentials import get_potentials
+from boltz.data.write.pdb import to_pdb
+
 
 
 class DiffusionModule(Module):
@@ -173,6 +175,7 @@ class DiffusionModule(Module):
             to_keys=to_keys,
         )
 
+
         return r_update
 
 
@@ -299,6 +302,8 @@ class AtomDiffusion(Module):
         multiplicity=1,
         max_parallel_samples=None,
         steering_args=None,
+        logmd=False,
+        structure=None,
         **network_condition_kwargs,
     ):
         if steering_args is not None and (
@@ -345,6 +350,11 @@ class AtomDiffusion(Module):
         atom_coords = init_sigma * torch.randn(shape, device=self.device)
         token_repr = None
         atom_coords_denoised = None
+
+        from tqdm import tqdm
+        if logmd: 
+            from logmd import LogMD
+            logmd = LogMD()
 
         # gradually denoise
         for step_idx, (sigma_tm, sigma_t, gamma) in enumerate(sigmas_and_gammas):
@@ -527,6 +537,13 @@ class AtomDiffusion(Module):
 
             atom_coords = atom_coords_next
 
+            if not logmd: continue
+            if step_idx < 100 : continue 
+            structure.atoms["coords"] = np.round(atom_coords[0].detach().cpu().numpy()[:structure.atoms["coords"].shape[0], :], 3)
+            pdb_str = to_pdb(structure, boltz2=True)
+            pdb_str = "\n".join([line for line in pdb_str.split("\n") if line.startswith("ATOM") or line.startswith("HETATM")])
+            logmd(pdb_str)
+            
         return dict(sample_atom_coords=atom_coords, diff_token_repr=token_repr)
 
     def loss_weight(self, sigma):
