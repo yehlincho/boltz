@@ -35,6 +35,40 @@ from boltz.model.modules.utils import (
 from boltz.model.potentials.potentials import get_potentials
 from boltz.data.write.pdb import to_pdb
 
+def np_kabsch(a, b, return_v=False):
+    """Get alignment matrix for two sets of coordinates using numpy
+
+    Args:
+        a: First set of coordinates
+        b: Second set of coordinates
+        return_v: If True, return U matrix from SVD. If False, return rotation matrix
+
+    Returns:
+        Rotation matrix (or U matrix if return_v=True) to align coordinates
+    """
+    # Calculate covariance matrix
+    ab = np.swapaxes(a, -1, -2) @ b
+
+    # Singular value decomposition
+    u, s, vh = np.linalg.svd(ab, full_matrices=False)
+
+    # Handle reflection case
+    flip = np.linalg.det(u @ vh) < 0
+    if flip:
+        u[..., -1] = -u[..., -1]
+
+    return u if return_v else (u @ vh)
+
+def align_points(a, b):
+    a_centroid = a.mean(axis=0)
+    b_centroid = b.mean(axis=0)
+
+    a_centered = a - a_centroid
+    b_centered = b - b_centroid
+
+    R = np_kabsch(a_centered, b_centered)
+    a_aligned = a_centered @ R + b_centroid
+    return a_aligned
 
 
 class DiffusionModule(Module):
@@ -352,6 +386,7 @@ class AtomDiffusion(Module):
         atom_coords_denoised = None
 
         from tqdm import tqdm
+        traj_coords_list=[]
         if logmd: 
             from logmd import LogMD
             logmd = LogMD()
@@ -536,14 +571,23 @@ class AtomDiffusion(Module):
             )
 
             atom_coords = atom_coords_next
-
             if not logmd: continue
             if step_idx < 100 : continue 
-            structure.atoms["coords"] = np.round(atom_coords[0].detach().cpu().numpy()[:structure.atoms["coords"].shape[0], :], 3)
-            pdb_str = to_pdb(structure, boltz2=True)
-            pdb_str = "\n".join([line for line in pdb_str.split("\n") if line.startswith("ATOM") or line.startswith("HETATM")])
-            logmd(pdb_str)
-            
+            traj_coords_list.append(atom_coords)
+            if step_idx == num_sampling_steps:
+                atoms = structure.atoms
+                ref_coords = traj_coords_list[-1][: atoms["coords"].shape[0], :]
+                for i in range(len(traj_coords_list)):
+                    current_coords = traj_coords_list[i][
+                        : atoms["coords"].shape[0], :
+                    ]
+                    aligned_coords = align_points(current_coords, ref_coords)
+                    structure.atoms["coords"] = aligned_coords
+                    structure.atoms["is_present"] = True
+                    pdb_str = to_pdb(structure, boltz2=True)
+                    pdb_str = "\n".join([line for line in pdb_str.split("\n") if line.startswith("ATOM") or line.startswith("HETATM")])
+                    logmd(pdb_str)
+
         return dict(sample_atom_coords=atom_coords, diff_token_repr=token_repr)
 
     def loss_weight(self, sigma):
