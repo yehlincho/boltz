@@ -574,7 +574,7 @@ class AtomDiffusion(Module):
             if not logmd: continue
             if step_idx < 100 : continue 
             traj_coords_list.append(atom_coords)
-            if step_idx == num_sampling_steps:
+            if step_idx == num_sampling_steps-1:
                 atoms = structure.atoms
                 ref_coords = traj_coords_list[-1][: atoms["coords"].shape[0], :]
                 for i in range(len(traj_coords_list)):
